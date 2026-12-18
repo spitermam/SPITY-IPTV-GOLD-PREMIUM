@@ -56,6 +56,18 @@ struct PlayerSettingsTests {
         #expect(PlayerSettings.engineKey == "player.engine")
     }
 
+    @Test func `KSPlayer hardware and live buffer profile`() {
+        #expect(PlayerSettings.KSPlayer.hardwareDecodeDefault)
+        #expect(PlayerSettings.KSPlayer.asyncDecompressionDefault)
+        #expect(KSPrimaryEngine.defaultValue == .ffmpeg)
+        #expect(KSBufferPreset.values.contains(3))
+        #if os(iOS)
+            #expect(PlayerSettings.KSPlayer.liveBufferDefault == 3)
+        #else
+            #expect(PlayerSettings.KSPlayer.liveBufferDefault == 4)
+        #endif
+    }
+
     @Test func `engine priority storage key`() {
         #expect(PlayerSettings.enginePriorityKey == "player.enginePriority")
     }
@@ -179,7 +191,7 @@ struct PlayerEnginePriorityTests {
         #expect(resolved.count == PlayerEngineKind.allCases.count)
     }
 
-    @Test func `default priority is Aether, Lume, KSPlayer, VLCKit, AVPlayer`() {
+    @Test func `default priority follows the platform profile`() {
         // A fresh install has neither key stored; callers pass the default
         // engine as the legacy value.
         let resolved = PlayerEnginePriority.resolve(
@@ -189,6 +201,9 @@ struct PlayerEnginePriorityTests {
         #if os(visionOS)
             #expect(PlayerEngineKind.defaultValue == .lumeEngine)
             #expect(resolved == [.lumeEngine, .ksPlayer, .vlcKit, .avPlayer])
+        #elseif os(iOS)
+            #expect(PlayerEngineKind.defaultValue == .ksPlayer)
+            #expect(resolved == [.ksPlayer, .avPlayer, .aetherEngine, .lumeEngine, .vlcKit])
         #else
             #expect(PlayerEngineKind.defaultValue == .aetherEngine)
             #expect(resolved == [.aetherEngine, .lumeEngine, .ksPlayer, .vlcKit, .avPlayer])
@@ -203,6 +218,8 @@ struct PlayerEnginePriorityTests {
         )
         #if os(visionOS)
             #expect(resolved == [.vlcKit, .lumeEngine, .ksPlayer, .avPlayer])
+        #elseif os(iOS)
+            #expect(resolved == [.vlcKit, .ksPlayer, .avPlayer, .aetherEngine, .lumeEngine])
         #else
             #expect(resolved == [.vlcKit, .aetherEngine, .lumeEngine, .ksPlayer, .avPlayer])
         #endif
