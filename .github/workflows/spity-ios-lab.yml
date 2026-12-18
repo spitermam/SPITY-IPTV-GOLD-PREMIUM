@@ -12,13 +12,13 @@ permissions:
 
 concurrency:
   group: spity-ios-lab
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
     # Standard public runner. No paid larger runners, secrets, or artifact storage.
     runs-on: macos-26-intel
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - name: Checkout app
         uses: actions/checkout@v4
@@ -70,11 +70,48 @@ jobs:
           xcrun -sdk iphoneos metal -c "$RUNNER_TEMP/spity-probe.metal" -o "$RUNNER_TEMP/spity-probe.air"
           test -s "$RUNNER_TEMP/spity-probe.air"
           df -h "$RUNNER_TEMP"
-      - name: Resolve packages
+      - name: Resolve packages with bounded diagnostic
         working-directory: Lume
+        timeout-minutes: 30
+        env:
+          GIT_TERMINAL_PROMPT: "0"
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: http.lowSpeedLimit
+          GIT_CONFIG_VALUE_0: "1024"
+          GIT_CONFIG_KEY_1: http.lowSpeedTime
+          GIT_CONFIG_VALUE_1: "180"
         run: |
           set -euo pipefail
-          xcodebuild -resolvePackageDependencies -project Lume.xcodeproj -scheme Lume -configuration Sideload -clonedSourcePackagesDirPath "$RUNNER_TEMP/spity-packages"
+          python3 -u - <<'PY'
+          import os, signal, subprocess, time
+          from pathlib import Path
+          packages = Path(os.environ["RUNNER_TEMP"]) / "spity-packages"
+          cmd = ["xcodebuild", "-resolvePackageDependencies", "-project", "Lume.xcodeproj",
+                 "-scheme", "Lume", "-configuration", "Sideload",
+                 "-clonedSourcePackagesDirPath", str(packages)]
+          started = time.monotonic()
+          proc = subprocess.Popen(cmd, start_new_session=True)
+          while True:
+              try:
+                  result = proc.wait(timeout=60)
+                  print(f"Package resolution exited {result} after {time.monotonic()-started:.0f}s")
+                  raise SystemExit(result)
+              except subprocess.TimeoutExpired:
+                  elapsed = time.monotonic() - started
+                  counts = {name: len(list((packages / name).glob("*"))) for name in
+                            ("repositories", "checkouts", "artifacts")}
+                  print(f"Package resolution heartbeat: {elapsed:.0f}s; entries={counts}")
+                  subprocess.run(["df", "-h", os.environ["RUNNER_TEMP"]], check=False)
+                  if elapsed >= 25 * 60:
+                      print("::error::Package resolution exceeded 25 minutes; stop before workflow timeout")
+                      os.killpg(proc.pid, signal.SIGTERM)
+                      try:
+                          proc.wait(timeout=15)
+                      except subprocess.TimeoutExpired:
+                          os.killpg(proc.pid, signal.SIGKILL)
+                          proc.wait()
+                      raise SystemExit(124)
+          PY
       - name: Work around AetherEngine 7.81.0 Swift type-check timeout
         run: |
           set -euo pipefail
