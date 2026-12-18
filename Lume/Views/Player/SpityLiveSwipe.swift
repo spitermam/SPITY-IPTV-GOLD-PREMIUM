@@ -12,7 +12,27 @@ nonisolated enum SpityLiveSwipeDirection: Equatable {
     }
 }
 
+/// Only full-screen landscape live playback gets swipe-only channel navigation.
+nonisolated enum SpityLiveSwipeMode {
+    static func enabled(isLive: Bool, width: CGFloat, height: CGFloat, isSplit: Bool, fillsScreen: Bool) -> Bool {
+        isLive && width > height && !isSplit && fillsScreen
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var spityLandscapeSwipeOnly = false
+}
+
 #if os(iOS)
+    import UIKit
+
+    @MainActor
+    enum SpityLiveSwipeFeedback {
+        static func accepted() {
+            UISelectionFeedbackGenerator().selectionChanged()
+        }
+    }
+
     extension EnvironmentValues {
         @Entry var spityLiveSwipeAction: ((SpityLiveSwipeDirection) -> Void)?
     }
@@ -20,12 +40,13 @@ nonisolated enum SpityLiveSwipeDirection: Equatable {
     private struct SpityLiveSwipeModifier: ViewModifier {
         let enabled: Bool
         @Environment(\.spityLiveSwipeAction) private var action
+        @Environment(\.spityLandscapeSwipeOnly) private var landscapeSwipeOnly
 
         func body(content: Content) -> some View {
             content.simultaneousGesture(
                 DragGesture(minimumDistance: 24)
                     .onEnded { value in
-                        guard enabled, let action,
+                        guard enabled, landscapeSwipeOnly, let action,
                               let direction = SpityLiveSwipeDirection.resolve(
                                   horizontal: value.translation.width,
                                   vertical: value.translation.height
@@ -33,7 +54,7 @@ nonisolated enum SpityLiveSwipeDirection: Equatable {
                         else { return }
                         action(direction)
                     },
-                including: enabled && action != nil ? .all : .none
+                including: enabled && landscapeSwipeOnly && action != nil ? .all : .none
             )
         }
     }
