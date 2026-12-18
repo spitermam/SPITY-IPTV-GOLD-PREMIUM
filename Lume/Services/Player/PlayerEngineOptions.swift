@@ -156,7 +156,7 @@ enum KSPrimaryEngine: String, CaseIterable, Identifiable {
 /// Forward-buffer presets (seconds) offered for KSPlayer's live and on-demand
 /// streams.
 enum KSBufferPreset {
-    static let values = [1, 2, 4, 8, 16, 30]
+    static let values = [1, 2, 3, 4, 8, 16, 30]
 
     static func label(_ seconds: Int) -> String {
         "\(seconds) s"
