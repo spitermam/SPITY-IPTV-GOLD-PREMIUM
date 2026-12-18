@@ -539,6 +539,7 @@ struct KSPlayerEngineView: View {
             .onTapGesture {
                 toggleControls()
             }
+            .spityLiveSwipe(enabled: media.isLive && !isControlsVisible && !loadFailed && !isSeeking)
             .onPreferenceChange(PlayerControlsBarHeightKey.self) { episodeOverlayLink.reportControlsBarHeight($0) }
             #if os(macOS)
                 .onChange(of: macPip.isActive) { _, active in isPipActive = active }
