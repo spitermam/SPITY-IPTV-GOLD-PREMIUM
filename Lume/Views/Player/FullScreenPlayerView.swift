@@ -252,7 +252,9 @@ struct FullScreenPlayerView: View {
                     guard activeMedia.isLive, !isDismissing, !showsCastSurface,
                           scenePhase == .active, itemNeighbours.axis == .channel
                     else { return }
-                    _ = advanceForRemoteCommand(direction == .next ? .next : .previous)
+                    if advanceForRemoteCommand(direction == .next ? .next : .previous) {
+                        SpityLiveSwipeFeedback.accepted()
+                    }
                 })
             #else
                 playerView
