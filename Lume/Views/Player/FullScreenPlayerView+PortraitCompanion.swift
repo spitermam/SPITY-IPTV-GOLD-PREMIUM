@@ -82,6 +82,13 @@ extension EnvironmentValues {
                         )
                         .environment(\.playerIsCompactFrame, isSplit)
                         .environment(
+                            \.spityLandscapeSwipeOnly,
+                            SpityLiveSwipeMode.enabled(
+                                isLive: media.isLive, width: proxy.size.width, height: proxy.size.height,
+                                isSplit: isSplit, fillsScreen: fillsScreen
+                            )
+                        )
+                        .environment(
                             \.playerControlsMetrics,
                             isSplit ? .fitting(height: proxy.size.width * 9 / 16) : .regular
                         )
