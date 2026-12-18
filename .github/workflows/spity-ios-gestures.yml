@@ -1,0 +1,240 @@
+name: SPITY - gestos iOS y paquete sin firma
+
+on:
+  push:
+    branches: [spity-live-gestures]
+    paths:
+      - '.github/workflows/spity-ios-gestures.yml'
+      - 'Lume/**'
+      - 'LumeTests/**'
+      - 'Scripts/spity-package-ios.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spity-ios-gestures
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # Standard public runner only. Public repository artifact, short retention; no signing credentials.
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    steps:
+      - name: Checkout app
+        uses: actions/checkout@v4
+        with:
+          path: Lume
+          persist-credentials: false
+
+      - name: Checkout LumeEngine
+        uses: actions/checkout@v4
+        with:
+          repository: bilipp/LumeEngine
+          ref: 7b72876d7128f536b64b54420ba30d456e9ac66e
+          path: LumeEngine
+          persist-credentials: false
+
+      - name: Checkout LumeRecorder
+        uses: actions/checkout@v4
+        with:
+          repository: bilipp/LumeRecorder
+          ref: 1155dabe2ad6dc84365f72466947a7fafd203997
+          path: LumeRecorder
+          persist-credentials: false
+
+      - name: Checkout LumeCloud
+        uses: actions/checkout@v4
+        with:
+          repository: bilipp/LumeCloud
+          ref: ee8465c9ae91e86dba22d022a2c361101a55a1fc
+          path: LumeCloud
+          persist-credentials: false
+
+      - name: Verify Xcode and source
+        working-directory: Lume
+        run: |
+          set -euo pipefail
+          df -h "$RUNNER_TEMP"
+          xcodebuild -version
+          xcodebuild -showsdks
+          git rev-parse HEAD
+          test -f ../LumeEngine/Package.swift
+          test -f ../LumeRecorder/Kit/Package.swift
+          test -f ../LumeCloud/LumeCloudKit/Package.swift
+          grep -q SIDE_LOAD Lume.xcodeproj/project.pbxproj
+      - name: Verify pure live swipe direction and mode
+        working-directory: Lume
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          source = Path("Lume/Views/Player/SpityLiveSwipe.swift").read_text()
+          tests = '''\nprecondition(SpityLiveSwipeMode.enabled(isLive: true, width: 844, height: 390, isSplit: false, fillsScreen: true))
+          precondition(!SpityLiveSwipeMode.enabled(isLive: true, width: 390, height: 844, isSplit: false, fillsScreen: true))
+          precondition(!SpityLiveSwipeMode.enabled(isLive: false, width: 844, height: 390, isSplit: false, fillsScreen: true))
+          precondition(!SpityLiveSwipeMode.enabled(isLive: true, width: 844, height: 390, isSplit: true, fillsScreen: true))
+          precondition(!SpityLiveSwipeMode.enabled(isLive: true, width: 844, height: 390, isSplit: false, fillsScreen: false))
+          precondition(SpityLiveSwipeDirection.resolve(horizontal: -80, vertical: 0) == .next)
+          precondition(SpityLiveSwipeDirection.resolve(horizontal: 70, vertical: 10) == .previous)
+          precondition(SpityLiveSwipeDirection.resolve(horizontal: -44, vertical: 0) == .next)
+          precondition(SpityLiveSwipeDirection.resolve(horizontal: 43, vertical: 0) == nil)
+          precondition(SpityLiveSwipeDirection.resolve(horizontal: -20, vertical: 90) == nil)
+          precondition(SpityLiveSwipeDirection.resolve(horizontal: -60, vertical: 60) == nil)
+          precondition(SpityLiveSwipeDirection.resolve(horizontal: 0, vertical: 0) == nil)
+          print("12 pure swipe mode/direction assertions passed")
+          '''
+          prefix = source.split("extension EnvironmentValues", 1)[0].replace("import SwiftUI", "import Foundation")
+          Path(os.environ["RUNNER_TEMP"], "spity-swipe-test.swift").write_text(prefix + tests)
+          PY
+          xcrun swift "$RUNNER_TEMP/spity-swipe-test.swift"
+      - name: Install and verify Metal compiler
+        run: |
+          set -euo pipefail
+          xcodebuild -downloadComponent MetalToolchain
+          printf '%s\n' '#include <metal_stdlib>' 'using namespace metal;' 'kernel void spity_probe(device uint *out [[buffer(0)]], uint id [[thread_position_in_grid]]) { out[id] = id; }' > "$RUNNER_TEMP/spity-probe.metal"
+          xcrun -sdk iphoneos metal -c "$RUNNER_TEMP/spity-probe.metal" -o "$RUNNER_TEMP/spity-probe.air"
+          test -s "$RUNNER_TEMP/spity-probe.air"
+          df -h "$RUNNER_TEMP"
+      - name: Resolve packages with bounded diagnostic
+        working-directory: Lume
+        timeout-minutes: 30
+        env:
+          GIT_TERMINAL_PROMPT: "0"
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: http.lowSpeedLimit
+          GIT_CONFIG_VALUE_0: "1024"
+          GIT_CONFIG_KEY_1: http.lowSpeedTime
+          GIT_CONFIG_VALUE_1: "180"
+        run: |
+          set -euo pipefail
+          python3 -u - <<'PY'
+          import os, signal, subprocess, time
+          from pathlib import Path
+          packages = Path(os.environ["RUNNER_TEMP"]) / "spity-packages"
+          cmd = ["xcodebuild", "-resolvePackageDependencies", "-project", "Lume.xcodeproj",
+                 "-scheme", "Lume", "-configuration", "Sideload",
+                 "-clonedSourcePackagesDirPath", str(packages)]
+          started = time.monotonic()
+          proc = subprocess.Popen(cmd, start_new_session=True)
+          while True:
+              try:
+                  result = proc.wait(timeout=60)
+                  print(f"Package resolution exited {result} after {time.monotonic()-started:.0f}s")
+                  raise SystemExit(result)
+              except subprocess.TimeoutExpired:
+                  elapsed = time.monotonic() - started
+                  counts = {name: len(list((packages / name).glob("*"))) for name in
+                            ("repositories", "checkouts", "artifacts")}
+                  print(f"Package resolution heartbeat: {elapsed:.0f}s; entries={counts}")
+                  subprocess.run(["df", "-h", os.environ["RUNNER_TEMP"]], check=False)
+                  if elapsed >= 25 * 60:
+                      print("::error::Package resolution exceeded 25 minutes; stop before workflow timeout")
+                      os.killpg(proc.pid, signal.SIGTERM)
+                      try:
+                          proc.wait(timeout=15)
+                      except subprocess.TimeoutExpired:
+                          os.killpg(proc.pid, signal.SIGKILL)
+                          proc.wait()
+                      raise SystemExit(124)
+          PY
+      - name: Work around AetherEngine 7.81.0 benchmark compiler errors
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          p = Path(os.environ["RUNNER_TEMP"]) / "spity-packages/checkouts/AetherEngine/Sources/AetherEngine/Diagnostics/PerFrameBenchmark.swift"
+          old = "        return nals.flatMap { nal in\n            [UInt8(nal.count >> 24 & 0xFF), UInt8(nal.count >> 16 & 0xFF), UInt8(nal.count >> 8 & 0xFF),\n             UInt8(nal.count & 0xFF)] + nal\n        }"
+          new = "        var packet: [UInt8] = []\n        for nal in nals {\n            let count = nal.count\n            let lengthBytes: [UInt8] = [\n                UInt8((count >> 24) & 0xFF),\n                UInt8((count >> 16) & 0xFF),\n                UInt8((count >> 8) & 0xFF),\n                UInt8(count & 0xFF)\n            ]\n            packet.append(contentsOf: lengthBytes)\n            packet.append(contentsOf: nal)\n        }\n        return packet"
+          text = p.read_text()
+          patches = [
+              (old, new),
+              ("func median(_ key: KeyPath<FrameUpscaler.StageTimes, Double>) -> Double {\n            let sorted = steps.map { $0[keyPath: key] }.sorted()",
+               "func median(_ values: [Double]) -> Double {\n            let sorted = values.sorted()"),
+              (r"median(\.ml)", "median(steps.map { $0.ml })"),
+              (r"median(\.edge)", "median(steps.map { $0.edge })"),
+              (r"median(\.metalGPU)", "median(steps.map { $0.metalGPU })"),
+          ]
+          for before, after in patches:
+              if text.count(before) != 1:
+                  raise SystemExit("AetherEngine 7.81.0 source mismatch: " + before)
+              text = text.replace(before, after)
+          # SwiftPM checkouts may be read-only; permit only this exact temporary file.
+          import stat
+          mode = stat.S_IMODE(p.stat().st_mode)
+          p.chmod(mode | stat.S_IWUSR)
+          try:
+              p.write_text(text)
+          finally:
+              p.chmod(mode)
+          if p.read_text() != text:
+              raise SystemExit("AetherEngine temporary source verification failed")
+          print("Split benchmark NAL expression and pass median values instead of isolated KeyPath; results unchanged")
+          PY
+      - name: Avoid Swift 6.3.3 EarlyPerfInliner crash in Lume app target only
+        working-directory: Lume
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("Lume.xcodeproj/project.pbxproj")
+          text = p.read_text()
+          anchor = "\t\tC67C02F22F880F2400842DBA /* Sideload */ = {\n\t\t\tisa = XCBuildConfiguration;\n\t\t\tbuildSettings = {\n"
+          if text.count(anchor) != 1:
+              raise SystemExit("Unexpected Lume target configuration")
+          end = text.index("\n\t\t};", text.index(anchor))
+          config = text[text.index(anchor):end]
+          if 'PRODUCT_BUNDLE_IDENTIFIER = com.bilipp.lume;' not in config or "SWIFT_OPTIMIZATION_LEVEL" in config:
+              raise SystemExit("Unexpected Lume Sideload build settings")
+          p.write_text(text.replace(anchor, anchor + '\t\t\t\tSWIFT_OPTIMIZATION_LEVEL = "-Onone";\n\t\t\t\tSWIFT_COMPILATION_MODE = singlefile;\n'))
+          print("Lume app target only: no optimization, incremental compilation; player packages unchanged")
+          PY
+          git diff --stat
+      - name: Compile physical iPhone target without signing
+        working-directory: Lume
+        run: |
+          set -euo pipefail
+          xcodebuild -project Lume.xcodeproj -scheme Lume -configuration Sideload -disableAutomaticPackageResolution -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/spity-build" -clonedSourcePackagesDirPath "$RUNNER_TEMP/spity-packages" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM= COMPILER_INDEX_STORE_ENABLE=NO build
+      - name: Verify device executable
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/spity-build/Build/Products/Sideload-iphoneos/Lume.app"
+          test -d "$APP"
+          EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$APP/Info.plist")
+          test -f "$APP/$EXECUTABLE"
+          lipo -archs "$APP/$EXECUTABLE" | grep -w arm64
+          echo "Unsigned iOS arm64 compilation verified. Not installable until signed."
+      - name: Package verified arm64 unsigned IPA
+        working-directory: Lume
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/spity-build/Build/Products/Sideload-iphoneos/Lume.app"
+          OUT="$RUNNER_TEMP/spity-output"
+          mkdir -p "$OUT"
+          bash Scripts/spity-package-ios.sh "$APP" "$OUT/SPITY-IPTV-GOLD-PREMIUM-unsigned.ipa"
+          (
+            cd "$OUT"
+            shasum -a 256 SPITY-IPTV-GOLD-PREMIUM-unsigned.ipa > SHA256SUMS.txt
+            shasum -a 256 -c SHA256SUMS.txt
+            unzip -tq SPITY-IPTV-GOLD-PREMIUM-unsigned.ipa
+          )
+          {
+            echo "Source commit: $(git rev-parse HEAD)"
+            echo "Architecture: $(lipo -archs "$APP/$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$APP/Info.plist")")"
+            echo "Minimum iOS: $(/usr/libexec/PlistBuddy -c 'Print MinimumOSVersion' "$APP/Info.plist")"
+            echo "Bundle: $(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")"
+            echo "Unsigned, no physical iPhone test. Application Swift optimization disabled for compiler workaround; player libraries unchanged."
+          } > "$OUT/BUILD-INFO.txt"
+          cat "$OUT/BUILD-INFO.txt" "$OUT/SHA256SUMS.txt"
+      - name: Upload unsigned IPA and verification manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPITY-IPTV-GOLD-PREMIUM-unsigned
+          path: ${{ runner.temp }}/spity-output/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
