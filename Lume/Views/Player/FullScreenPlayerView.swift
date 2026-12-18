@@ -248,6 +248,12 @@ struct FullScreenPlayerView: View {
                     video: { playerView }
                 )
                 .environment(\.playerWillDismiss, willDismiss)
+                .environment(\.spityLiveSwipeAction, { direction in
+                    guard activeMedia.isLive, !isDismissing, !showsCastSurface,
+                          scenePhase == .active, itemNeighbours.axis == .channel
+                    else { return }
+                    _ = advanceForRemoteCommand(direction == .next ? .next : .previous)
+                })
             #else
                 playerView
                     .playerVolumeSession()
