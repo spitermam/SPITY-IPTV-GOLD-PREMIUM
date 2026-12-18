@@ -311,6 +311,7 @@ struct LumeEngineEngineView: View {
             Color.clear
                 .contentShape(Rectangle())
                 .onTapGesture { toggleControls() }
+                .spityLiveSwipe(enabled: media.isLive && !isControlsVisible && !loadFailed && !isSeeking)
         #endif
     }
 
