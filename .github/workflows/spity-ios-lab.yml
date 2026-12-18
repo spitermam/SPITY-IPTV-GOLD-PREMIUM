@@ -17,7 +17,7 @@ concurrency:
 jobs:
   build:
     # Standard public runner. No paid larger runners, secrets, or artifact storage.
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - name: Checkout app
@@ -54,6 +54,7 @@ jobs:
         working-directory: Lume
         run: |
           set -euo pipefail
+          df -h "$RUNNER_TEMP"
           xcodebuild -version
           xcodebuild -showsdks
           git rev-parse HEAD
