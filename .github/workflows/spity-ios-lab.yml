@@ -62,6 +62,14 @@ jobs:
           test -f ../LumeRecorder/Kit/Package.swift
           test -f ../LumeCloud/LumeCloudKit/Package.swift
           grep -q SIDE_LOAD Lume.xcodeproj/project.pbxproj
+      - name: Install and verify Metal compiler
+        run: |
+          set -euo pipefail
+          xcodebuild -downloadComponent MetalToolchain
+          printf '%s\n' '#include <metal_stdlib>' 'using namespace metal;' 'kernel void spity_probe(device uint *out [[buffer(0)]], uint id [[thread_position_in_grid]]) { out[id] = id; }' > "$RUNNER_TEMP/spity-probe.metal"
+          xcrun -sdk iphoneos metal -c "$RUNNER_TEMP/spity-probe.metal" -o "$RUNNER_TEMP/spity-probe.air"
+          test -s "$RUNNER_TEMP/spity-probe.air"
+          df -h "$RUNNER_TEMP"
       - name: Resolve packages
         working-directory: Lume
         run: |
