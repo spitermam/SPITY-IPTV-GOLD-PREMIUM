@@ -36,6 +36,7 @@ import VLCKit
 
         @Environment(\.modelContext) private var modelContext
         @Environment(\.playerControlsMetrics) private var metrics
+        @Environment(\.spityLandscapeSwipeOnly) private var landscapeSwipeOnly
         /// Mirrors the backing model's favorite flag; refreshed when the media
         /// changes and updated locally on toggle so the heart re-renders.
         @State private var isFavorite = false
@@ -136,7 +137,7 @@ import VLCKit
 
         private func transportRow(spacing: CGFloat) -> some View {
             HStack(spacing: spacing) {
-                if itemNeighbours.axis != nil {
+                if itemNeighbours.axis != nil, !(landscapeSwipeOnly && itemNeighbours.axis == .channel) {
                     PlayerItemNavButton(
                         step: .previous,
                         neighbours: itemNeighbours,
@@ -177,7 +178,7 @@ import VLCKit
                     .accessibilityLabel("Skip forward \(PlayerSkipInterval.stored().seconds) seconds")
                 }
 
-                if itemNeighbours.axis != nil {
+                if itemNeighbours.axis != nil, !(landscapeSwipeOnly && itemNeighbours.axis == .channel) {
                     PlayerItemNavButton(
                         step: .next,
                         neighbours: itemNeighbours,
