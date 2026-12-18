@@ -2,6 +2,14 @@
 import Testing
 
 struct SpityLiveSwipeTests {
+    @Test func `gesture mode requires full screen landscape live TV`() {
+        #expect(SpityLiveSwipeMode.enabled(isLive: true, width: 844, height: 390, isSplit: false, fillsScreen: true))
+        #expect(!SpityLiveSwipeMode.enabled(isLive: true, width: 390, height: 844, isSplit: false, fillsScreen: true))
+        #expect(!SpityLiveSwipeMode.enabled(isLive: false, width: 844, height: 390, isSplit: false, fillsScreen: true))
+        #expect(!SpityLiveSwipeMode.enabled(isLive: true, width: 844, height: 390, isSplit: true, fillsScreen: true))
+        #expect(!SpityLiveSwipeMode.enabled(isLive: true, width: 844, height: 390, isSplit: false, fillsScreen: false))
+    }
+
     @Test func `horizontal swipes select exactly one direction`() {
         #expect(SpityLiveSwipeDirection.resolve(horizontal: -80, vertical: 0) == .next)
         #expect(SpityLiveSwipeDirection.resolve(horizontal: 70, vertical: 10) == .previous)
