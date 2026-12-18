@@ -1,0 +1,25 @@
+name: SPITY - diagnóstico de servidores
+on:
+  push:
+    branches: [spity-runner-probe]
+    paths: ['.github/workflows/spity-runner-probe.yml']
+permissions: {}
+jobs:
+  allocation:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-26, macos-26-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 3
+    steps:
+      - name: Confirm allocation and tooling
+        shell: bash
+        run: |
+          set -euo pipefail
+          uname -s -m
+          if [[ "$(uname -s)" == Darwin ]]; then
+            xcodebuild -version
+            xcodebuild -showsdks
+          fi
+          echo "Runner allocation verified"
