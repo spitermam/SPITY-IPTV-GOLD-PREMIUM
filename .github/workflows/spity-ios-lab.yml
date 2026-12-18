@@ -112,7 +112,7 @@ jobs:
                           proc.wait()
                       raise SystemExit(124)
           PY
-      - name: Work around AetherEngine 7.81.0 Swift type-check timeout
+      - name: Work around AetherEngine 7.81.0 benchmark compiler errors
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -122,19 +122,29 @@ jobs:
           old = "        return nals.flatMap { nal in\n            [UInt8(nal.count >> 24 & 0xFF), UInt8(nal.count >> 16 & 0xFF), UInt8(nal.count >> 8 & 0xFF),\n             UInt8(nal.count & 0xFF)] + nal\n        }"
           new = "        var packet: [UInt8] = []\n        for nal in nals {\n            let count = nal.count\n            let lengthBytes: [UInt8] = [\n                UInt8((count >> 24) & 0xFF),\n                UInt8((count >> 16) & 0xFF),\n                UInt8((count >> 8) & 0xFF),\n                UInt8(count & 0xFF)\n            ]\n            packet.append(contentsOf: lengthBytes)\n            packet.append(contentsOf: nal)\n        }\n        return packet"
           text = p.read_text()
-          if text.count(old) != 1:
-              raise SystemExit("AetherEngine source does not match expected 7.81.0 expression")
+          patches = [
+              (old, new),
+              ("func median(_ key: KeyPath<FrameUpscaler.StageTimes, Double>) -> Double {\n            let sorted = steps.map { $0[keyPath: key] }.sorted()",
+               "func median(_ values: [Double]) -> Double {\n            let sorted = values.sorted()"),
+              (r"median(\.ml)", "median(steps.map { $0.ml })"),
+              (r"median(\.edge)", "median(steps.map { $0.edge })"),
+              (r"median(\.metalGPU)", "median(steps.map { $0.metalGPU })"),
+          ]
+          for before, after in patches:
+              if text.count(before) != 1:
+                  raise SystemExit("AetherEngine 7.81.0 source mismatch: " + before)
+              text = text.replace(before, after)
           # SwiftPM checkouts may be read-only; permit only this exact temporary file.
           import stat
           mode = stat.S_IMODE(p.stat().st_mode)
           p.chmod(mode | stat.S_IWUSR)
           try:
-              p.write_text(text.replace(old, new))
+              p.write_text(text)
           finally:
               p.chmod(mode)
-          if p.read_text() != text.replace(old, new):
+          if p.read_text() != text:
               raise SystemExit("AetherEngine temporary source verification failed")
-          print("Split benchmark NAL length prefix expression; output unchanged")
+          print("Split benchmark NAL expression and pass median values instead of isolated KeyPath; results unchanged")
           PY
       - name: Compile physical iPhone target without signing
         working-directory: Lume
