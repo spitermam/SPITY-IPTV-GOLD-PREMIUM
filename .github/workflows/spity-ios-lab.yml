@@ -1,0 +1,82 @@
+name: SPITY - laboratorio iOS sin firma
+
+on:
+  push:
+    branches: [spity-build-lab]
+    paths:
+      - '.github/workflows/spity-ios-lab.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spity-ios-lab
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Standard public runner. No paid larger runners, secrets, or artifact storage.
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - name: Checkout app
+        uses: actions/checkout@v4
+        with:
+          path: Lume
+          persist-credentials: false
+
+      - name: Checkout LumeEngine
+        uses: actions/checkout@v4
+        with:
+          repository: bilipp/LumeEngine
+          ref: 7b72876d7128f536b64b54420ba30d456e9ac66e
+          path: LumeEngine
+          persist-credentials: false
+
+      - name: Checkout LumeRecorder
+        uses: actions/checkout@v4
+        with:
+          repository: bilipp/LumeRecorder
+          ref: 1155dabe2ad6dc84365f72466947a7fafd203997
+          path: LumeRecorder
+          persist-credentials: false
+
+      - name: Checkout LumeCloud
+        uses: actions/checkout@v4
+        with:
+          repository: bilipp/LumeCloud
+          ref: ee8465c9ae91e86dba22d022a2c361101a55a1fc
+          path: LumeCloud
+          persist-credentials: false
+
+      - name: Verify Xcode and source
+        working-directory: Lume
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild -showsdks
+          git rev-parse HEAD
+          test -f ../LumeEngine/Package.swift
+          test -f ../LumeRecorder/Kit/Package.swift
+          test -f ../LumeCloud/LumeCloudKit/Package.swift
+          grep -q SIDE_LOAD Lume.xcodeproj/project.pbxproj
+      - name: Resolve packages
+        working-directory: Lume
+        run: |
+          set -euo pipefail
+          xcodebuild -resolvePackageDependencies -project Lume.xcodeproj -scheme Lume -configuration Sideload -clonedSourcePackagesDirPath "$RUNNER_TEMP/spity-packages"
+      - name: Compile physical iPhone target without signing
+        working-directory: Lume
+        run: |
+          set -euo pipefail
+          xcodebuild -project Lume.xcodeproj -scheme Lume -configuration Sideload -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/spity-build" -clonedSourcePackagesDirPath "$RUNNER_TEMP/spity-packages" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM= COMPILER_INDEX_STORE_ENABLE=NO build
+      - name: Verify device executable
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/spity-build/Build/Products/Sideload-iphoneos/Lume.app"
+          test -d "$APP"
+          EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$APP/Info.plist")
+          test -f "$APP/$EXECUTABLE"
+          lipo -archs "$APP/$EXECUTABLE" | grep -w arm64
+          echo "Unsigned iOS arm64 compilation verified. Not installable until signed."
