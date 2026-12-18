@@ -146,6 +146,25 @@ jobs:
               raise SystemExit("AetherEngine temporary source verification failed")
           print("Split benchmark NAL expression and pass median values instead of isolated KeyPath; results unchanged")
           PY
+      - name: Avoid Swift 6.3.3 EarlyPerfInliner crash in Lume app target only
+        working-directory: Lume
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("Lume.xcodeproj/project.pbxproj")
+          text = p.read_text()
+          anchor = "\t\tC67C02F22F880F2400842DBA /* Sideload */ = {\n\t\t\tisa = XCBuildConfiguration;\n\t\t\tbuildSettings = {\n"
+          if text.count(anchor) != 1:
+              raise SystemExit("Unexpected Lume target configuration")
+          end = text.index("\n\t\t};", text.index(anchor))
+          config = text[text.index(anchor):end]
+          if 'PRODUCT_BUNDLE_IDENTIFIER = com.bilipp.lume;' not in config or "SWIFT_OPTIMIZATION_LEVEL" in config:
+              raise SystemExit("Unexpected Lume Sideload build settings")
+          p.write_text(text.replace(anchor, anchor + '\t\t\t\tSWIFT_OPTIMIZATION_LEVEL = "-Onone";\n\t\t\t\tSWIFT_COMPILATION_MODE = singlefile;\n'))
+          print("Lume app target only: no optimization, incremental compilation; player packages unchanged")
+          PY
+          git diff --stat
       - name: Compile physical iPhone target without signing
         working-directory: Lume
         run: |
