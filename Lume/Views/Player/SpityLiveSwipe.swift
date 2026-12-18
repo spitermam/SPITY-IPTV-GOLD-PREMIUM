@@ -1,14 +1,14 @@
 import SwiftUI
 
-/// A deliberate, mostly vertical movement. Evaluated once on release so
+/// A deliberate, mostly horizontal movement. Evaluated once on release so
 /// one swipe cannot trigger multiple channel changes.
-enum SpityLiveSwipeDirection: Equatable {
+nonisolated enum SpityLiveSwipeDirection: Equatable {
     case next
     case previous
 
     nonisolated static func resolve(horizontal: CGFloat, vertical: CGFloat) -> Self? {
-        guard abs(vertical) >= 44, abs(vertical) >= abs(horizontal) * 1.5 else { return nil }
-        return vertical < 0 ? .next : .previous
+        guard abs(horizontal) >= 44, abs(horizontal) >= abs(vertical) * 1.5 else { return nil }
+        return horizontal < 0 ? .next : .previous
     }
 }
 
