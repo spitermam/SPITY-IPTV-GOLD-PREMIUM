@@ -70,7 +70,7 @@ nonisolated enum PlayerEngineKind: String, CaseIterable, Identifiable {
     }
 
     /// The default engine: the head of `PlayerEnginePriority.defaultOrder` on
-    /// this platform (AetherEngine, or LumeEngine on visionOS).
+    /// this platform (KSPlayer on iOS, AetherEngine or LumeEngine elsewhere).
     static var defaultValue: PlayerEngineKind {
         PlayerEnginePriority.defaultOrder.first ?? .avPlayer
     }
@@ -112,7 +112,11 @@ enum PlayerEnginePriority {
     /// The order a fresh install tries engines in, restricted to the engines
     /// available on this platform.
     nonisolated static var defaultOrder: [PlayerEngineKind] {
-        [.aetherEngine, .lumeEngine, .ksPlayer, .vlcKit, .avPlayer].filter(\.isAvailable)
+        #if os(iOS)
+            [.ksPlayer, .avPlayer, .aetherEngine, .lumeEngine, .vlcKit].filter(\.isAvailable)
+        #else
+            [.aetherEngine, .lumeEngine, .ksPlayer, .vlcKit, .avPlayer].filter(\.isAvailable)
+        #endif
     }
 
     /// Decode the stored priority into a complete, de-duplicated engine list.
@@ -513,7 +517,11 @@ enum PlayerSettings {
         static let codecLowDelayDefault = false
         static let autoPipDefault = true
         /// Minimum forward buffer for live streams, in seconds.
-        static let liveBufferDefault = 4
+        #if os(iOS)
+            static let liveBufferDefault = 3
+        #else
+            static let liveBufferDefault = 4
+        #endif
         /// Minimum forward buffer for on-demand streams, in seconds.
         static let vodBufferDefault = 8
         /// Maximum buffer, in seconds.
