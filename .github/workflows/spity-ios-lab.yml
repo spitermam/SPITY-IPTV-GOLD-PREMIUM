@@ -87,7 +87,16 @@ jobs:
           text = p.read_text()
           if text.count(old) != 1:
               raise SystemExit("AetherEngine source does not match expected 7.81.0 expression")
-          p.write_text(text.replace(old, new))
+          # SwiftPM checkouts may be read-only; permit only this exact temporary file.
+          import stat
+          mode = stat.S_IMODE(p.stat().st_mode)
+          p.chmod(mode | stat.S_IWUSR)
+          try:
+              p.write_text(text.replace(old, new))
+          finally:
+              p.chmod(mode)
+          if p.read_text() != text.replace(old, new):
+              raise SystemExit("AetherEngine temporary source verification failed")
           print("Split benchmark NAL length prefix expression; output unchanged")
           PY
       - name: Compile physical iPhone target without signing
